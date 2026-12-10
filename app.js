@@ -137,7 +137,16 @@ function ventetid() {
   if (S.snus.filter(t => t >= start).length >= kvote) return null;
   const timer = ((S.vaken.til - S.vaken.fra + 24) % 24) || 24;
   const intervall = timer * 3600000 / kvote;
-  return { intervall, neste: siste + intervall };
+  let neste = siste + intervall;
+  // Havner tidspunktet utenfor våkentiden, flyttes det til du står opp neste gang.
+  const { fra, til } = S.vaken, d = new Date(neste), h = d.getHours();
+  const vaken = timer === 24 || (fra < til ? h >= fra && h < til : h >= fra || h < til);
+  if (!vaken) {
+    const opp = new Date(d.getFullYear(), d.getMonth(), d.getDate(), fra);
+    if (opp.getTime() <= neste) opp.setDate(opp.getDate() + 1);
+    neste = opp.getTime();
+  }
+  return { intervall, neste };
 }
 
 // Fargenivå ut fra dagen i dag: 0 innenfor, 1 kvoten brukt opp, 2 over, 3 langt over.
@@ -347,7 +356,7 @@ function oppdaterSidenSist() {
   const venter = v != null && Date.now() < v.neste;
   linje.hidden = !v;
   if (v) {
-    linje.textContent = venter ? `Neste snus tidligst kl. ${kl(v.neste)} · om ${varighet(v.neste - Date.now())}`
+    linje.textContent = venter ? `Neste snus tidligst ${dagKey(new Date(v.neste)) !== dagKey(new Date()) ? 'i morgen ' : ''}kl. ${kl(v.neste)} · om ${varighet(v.neste - Date.now())}`
       : `Ventetiden er over (${varighet(v.intervall)} mellom hver)`;
     linje.className = venter ? 'liten vent-aktiv' : 'liten dempet';
   }

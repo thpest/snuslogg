@@ -48,6 +48,20 @@
   --rutenett: #37272f;
   color-scheme: dark;
 }
+/* Gyllen tone: i går endte godt under kvoten (bare nivå 0 og en ren uke) */
+:root[data-niva="0"][data-gull="1"] {
+  --bg: #fff0b3;
+  --kort: #fffdf4;
+  --tekst: #33290a;
+  --dempet: #6f6233;
+  --kant: #f0dc94;
+  --rutenett: #f3e7b8;
+}
+/* Ukefarge: flere av de siste 7 dagene over kvoten gir en gråere, tyngre tone */
+:root[data-niva="0"][data-uke="1"] { --bg: #dce6e2; --kant: #c6d3ce; --rutenett: #d2dcd8; --aksent: #2f7a70; }
+:root[data-niva="0"][data-uke="2"] { --bg: #c9d1cf; --kort: #f3f5f4; --dempet: #55625f; --kant: #b4bfbc; --rutenett: #cbd3d1; --aksent: #46706a; }
+:root[data-niva="1"][data-uke="1"] { --bg: #efe4cf; --kant: #dfcdaa; }
+:root[data-niva="1"][data-uke="2"] { --bg: #e0d4bd; --kort: #f8f4ea; --kant: #cfbd9a; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -136,6 +150,7 @@ input[type=text], input[type=number], input[type=date], input[type=datetime-loca
 }
 .stor:active { transform: scale(.98); }
 .stor.vent { background: transparent; color: var(--aksent); box-shadow: inset 0 0 0 2px var(--aksent); }
+.gull { color: #8a6400; font-weight: 600; }
 .vent-aktiv { color: var(--aksent); font-weight: 600; }
 details summary { color: var(--aksent); font-weight: 600; padding: 8px 0; cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }

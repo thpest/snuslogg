@@ -148,7 +148,27 @@ function niva() {
   if (over < 0 || (over === 0 && kvote === 0)) return 0;
   return over === 0 ? 1 : over <= 2 ? 2 : 3;
 }
-const TEMAFARGE = ['#e6f7f0', '#fbf3e4', '#4a3440', '#1c1418'];
+
+// Stemning ut over dagen i dag, regnet på hele dager:
+// uke: 0–2 etter hvor mange av de siste 7 dagene som gikk over kvoten (3–4 = 1, 5+ = 2).
+// gull: i går endte godt under kvoten (minst en firedel under, eller en snusfri dag).
+function stemning(pd) {
+  const idag = dagStart(new Date()), ut = { uke: 0, overDager: 0, gull: false, igaar: null };
+  if (!S.snus.length) return ut;
+  const forste = dagStart(new Date(S.snus[0]));
+  for (let i = 1; i <= 7; i++) {
+    const d = plussDager(idag, -i), k = kvoteDag(d);
+    if (d < forste || k == null) continue;
+    const v = pd.get(dagKey(d)) || 0;
+    if (v > k) ut.overDager++;
+    if (i === 1) {
+      ut.igaar = { v, k };
+      ut.gull = k === 0 ? v === 0 : v <= k - Math.max(1, Math.ceil(k * 0.25));
+    }
+  }
+  ut.uke = ut.overDager >= 5 ? 2 : ut.overDager >= 3 ? 1 : 0;
+  return ut;
+}
 
 // Spart mot startnivået, regnet over hele dager (ikke i dag).
 function spart(pd) {
@@ -256,11 +276,14 @@ function visHjem() {
     planLinje = na >= til ? `<p class="dempet liten">Planen er i mål: snusfri fra ${datoLang(til)}.</p>`
       : `<p class="dempet liten">Plan: snusfri ${datoLang(til)}${n ? ` · ned til ${n.kvote} ${datoKort(n.dato)}` : ''}</p>`;
   }
+  const st = stemning(pd), over = kvote != null && idag > kvote;
+  let stemningLinje = '';
+  if (st.uke) stemningLinje = `<p class="dempet liten">Over kvoten ${st.overDager} av de siste 7 dagene</p>`;
+  else if (st.gull && !over) stemningLinje = `<p class="gull liten">★ I går: ${st.igaar.v} av ${st.igaar.k}. Godt under kvoten!</p>`;
   const sp = spart(pd);
   const spartLinje = sp && sp.snus >= 1
     ? `<p class="ned liten">Spart så langt: ${Math.round(sp.snus)} snus${sp.kroner != null ? ` · ${kr(sp.kroner)}` : ''}</p>` : '';
   const andel = kvote == null ? 0 : kvote === 0 ? (idag ? 1 : 0) : Math.min(1, idag / kvote);
-  const over = kvote != null && idag > kvote;
 
   let status;
   if (kvote == null) status = `<button class="lenke" data-act="kvote">Sett en dagskvote</button>`;
@@ -289,6 +312,7 @@ function visHjem() {
       <div class="midt"><span class="tall">${idag}</span><span class="av">${kvote == null ? 'i dag' : `av ${kvote} i dag`}</span></div>
     </div>
     ${status}
+    ${stemningLinje}
     ${planLinje}
     <p class="dempet liten" id="sidenSist"></p>
     <p class="liten" id="vent" hidden></p>
@@ -517,9 +541,12 @@ function tegn() {
   $('#vis').innerHTML = { hjem: visHjem, kjop: visKjop, stat: visStat, mer: visMer }[fane]();
   document.querySelectorAll('.faner button').forEach(b => b.classList.toggle('aktiv', b.dataset.fane === fane));
   oppdaterSidenSist();
-  const n = niva();
-  document.documentElement.dataset.niva = n;
-  $('#tema').content = TEMAFARGE[n];
+  // Dagens nivå går foran. Ukefargen demper nivå 0 og 1, gull gjelder bare en ren uke på nivå 0.
+  const n = niva(), st = stemning(perDag()), rot = document.documentElement;
+  rot.dataset.niva = n;
+  rot.dataset.uke = n <= 1 ? st.uke : 0;
+  rot.dataset.gull = n === 0 && !st.uke && st.gull ? 1 : 0;
+  $('#tema').content = getComputedStyle(rot).getPropertyValue('--bg').trim();
 }
 
 /* ---------- Toast ---------- */

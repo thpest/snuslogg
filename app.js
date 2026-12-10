@@ -15,7 +15,7 @@ const tall = (n, des = 1) => n.toLocaleString('nb-NO', { minimumFractionDigits: 
 const kr = n => Math.round(n).toLocaleString('nb-NO') + ' kr';
 const kl = t => new Date(t).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
 const mndNavn = (y, m) => new Date(y, m, 1).toLocaleDateString('nb-NO', { month: 'long' });
-const datoKort = d => d.toLocaleDateString('nb-NO', { weekday: 'short', day: 'numeric', month: 'short' });
+const datoKort = d => d.toLocaleDateString('nb-NO', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\.$/, '');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const lokalDatoTid = d => `${dagKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
@@ -31,7 +31,15 @@ function varighet(ms) {
 /* ---------- Data (localStorage) ---------- */
 // snus: tidspunkter (ms), sortert. kjop: {id, t, antall, pris (totalt), sted}.
 // kvoter: dagskvote per måned ("2026-12": 8). sett: siste måned det er gjort opp for.
-function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null }; }
+// start: startnivå (snus per dag) for spart-telleren, null = regnes ut fra de første 7 dagene.
+// porsjoner: snus per boks. plan: nedtrapping {fra, til, fraKvote, trinn: 'uke'|'mnd'} eller null.
+function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null, start: null, porsjoner: 20, plan: null }; }
+
+function vaskPlan(p) {
+  const dato = /^\d{4}-\d{2}-\d{2}$/;
+  if (!p || !dato.test(p.fra) || !dato.test(p.til) || p.til <= p.fra || !Number.isFinite(p.fraKvote) || p.fraKvote < 1) return null;
+  return { fra: p.fra, til: p.til, fraKvote: Math.round(p.fraKvote), trinn: p.trinn === 'mnd' ? 'mnd' : 'uke' };
+}
 
 function vask(d) {
   if (!d || d.v !== 1 || !Array.isArray(d.snus) || !Array.isArray(d.kjop)) return null;
@@ -50,6 +58,9 @@ function vask(d) {
     })).sort((a, b) => a.t - b.t),
     kvoter,
     sett: /^\d{4}-\d{2}$/.test(d.sett) ? d.sett : null,
+    start: Number.isFinite(d.start) && d.start >= 0 ? d.start : null,
+    porsjoner: Number.isFinite(d.porsjoner) && d.porsjoner >= 1 ? Math.round(d.porsjoner) : 20,
+    plan: vaskPlan(d.plan),
   };
 }
 
@@ -78,15 +89,75 @@ function kvoteFor(mk) {
   return funnet;
 }
 
+const fraKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const datoLang = d => d.toLocaleDateString('nb-NO', { day: 'numeric', month: 'long', year: 'numeric' });
+const kvTekst = k => k == null ? '–' : Number.isInteger(k) ? String(k) : tall(k);
+
+// Nedtrappingsplan: kvoten går trinnvis fra fraKvote ned mot 0 på sluttdatoen.
+// Ukestrinn regnes fra startdagen, månedstrinn følger kalendermånedene.
+// Kvoten er minst 1 helt fram til sluttdatoen.
+function planKvote(d) {
+  const p = S.plan;
+  if (!p) return null;
+  const fra = fraKey(p.fra), til = fraKey(p.til), dag = dagStart(d);
+  if (dag < fra) return null;
+  if (dag >= til) return 0;
+  const mnd = a => (a.getFullYear() - fra.getFullYear()) * 12 + a.getMonth() - fra.getMonth();
+  const i = p.trinn === 'mnd' ? mnd(dag) : Math.floor((dagNr(dag) - dagNr(fra)) / 7);
+  const n = p.trinn === 'mnd' ? mnd(til) + (til.getDate() > 1 ? 1 : 0) : Math.ceil((dagNr(til) - dagNr(fra)) / 7);
+  return Math.max(1, Math.round(p.fraKvote * (1 - i / Math.max(1, n))));
+}
+
+// Kvoten som gjelder en bestemt dag: planen hvis den er i gang, ellers månedskvoten.
+function kvoteDag(d) {
+  return planKvote(d) ?? kvoteFor(mndKey(d));
+}
+
+function nesteTrinn() {
+  if (!S.plan) return null;
+  const idag = dagStart(new Date()), na = kvoteDag(idag), til = fraKey(S.plan.til);
+  for (let d = plussDager(idag, 1); d <= til; d = plussDager(d, 1)) {
+    const k = kvoteDag(d);
+    if (k !== na) return { dato: d, kvote: k };
+  }
+  return null;
+}
+
+// Spart mot startnivået, regnet over hele dager (ikke i dag).
+function spart(pd) {
+  if (!S.snus.length) return null;
+  const idag = dagStart(new Date()), forste = dagStart(new Date(S.snus[0]));
+  const dager = dagNr(idag) - dagNr(forste);
+  if (dager < 1) return null;
+  let start = S.start;
+  const auto = start == null;
+  if (auto) {
+    const n = Math.min(7, dager);
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += pd.get(dagKey(plussDager(forste, i))) || 0;
+    start = sum / n;
+  }
+  const snus = start * dager - S.snus.filter(t => t < idag).length;
+  const totKr = S.kjop.reduce((s, k) => s + k.pris, 0), totBokser = S.kjop.reduce((s, k) => s + k.antall, 0);
+  return { start, auto, dager, snus, kroner: totBokser ? snus * totKr / totBokser / S.porsjoner : null };
+}
+
 // Snitt regnes fra første registrerte dag, så en måned du begynte midt i blir ikke kunstig lav.
 function mndStat(y, m) {
   const na = new Date();
   const start = new Date(y, m, 1), slutt = new Date(y, m + 1, 1);
   const sisteDag = na < slutt ? na : new Date(y, m + 1, 0);
-  let dager = 0;
+  let dager = 0, kvote = null;
   if (S.snus.length && na >= start) {
     const forste = new Date(Math.max(start, S.snus[0]));
     dager = Math.max(0, dagNr(sisteDag) - dagNr(forste) + 1);
+    // Snittkvoten over de samme dagene (med en plan endrer kvoten seg underveis).
+    let sum = 0;
+    for (let i = 0; i < dager && sum != null; i++) {
+      const k = kvoteDag(plussDager(forste, i));
+      sum = k == null ? null : sum + k;
+    }
+    if (dager && sum != null) kvote = sum / dager;
   }
   const antall = S.snus.filter(t => t >= start && t < slutt).length;
   const kjop = S.kjop.filter(k => k.t >= start && k.t < slutt);
@@ -95,7 +166,7 @@ function mndStat(y, m) {
     snitt: dager ? antall / dager : 0,
     kroner: kjop.reduce((s, k) => s + k.pris, 0),
     bokser: kjop.reduce((s, k) => s + k.antall, 0),
-    kvote: kvoteFor(mndKey(start)),
+    kvote,
   };
 }
 
@@ -113,10 +184,10 @@ function snittDager(pd, fra, til) {
 }
 
 /* ---------- Diagram ---------- */
-// data: [{v, etikett (under aksen, kan være tom), tips (vises ved trykk)}]
-function stolper(id, data, kvote) {
+// data: [{v, k (kvoten den dagen, kan mangle), etikett (under aksen, kan være tom), tips (vises ved trykk)}]
+function stolper(id, data) {
   const B = 320, H = 130, V = 20, T = 8, N = 16;
-  const maks = Math.max(1, kvote || 0, ...data.map(d => d.v));
+  const maks = Math.max(1, ...data.map(d => Math.max(d.v, d.k || 0)));
   const ph = H - T - N, bw = (B - V) / data.length, w = Math.max(2, Math.min(14, bw - 2));
   const y = v => T + ph - (v / maks) * ph;
   let s = `<line class="grid" x1="${V}" x2="${B}" y1="${y(maks)}" y2="${y(maks)}"/>` +
@@ -127,12 +198,19 @@ function stolper(id, data, kvote) {
     const x = V + i * bw + (bw - w) / 2, h = (d.v / maks) * ph, r = Math.min(3, w / 2, h);
     if (d.v > 0) {
       const topp = y(d.v);
-      s += `<path class="stolpe${kvote != null && d.v > kvote ? ' over' : ''}" data-i="${i}" d="M${x},${y(0)}V${topp + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z"/>`;
+      s += `<path class="stolpe${d.k != null && d.v > d.k ? ' over' : ''}" data-i="${i}" d="M${x},${y(0)}V${topp + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z"/>`;
     }
     if (d.etikett) s += `<text x="${x + w / 2}" y="${H - 3}" text-anchor="middle">${esc(d.etikett)}</text>`;
     s += `<rect class="treff" data-i="${i}" x="${V + i * bw}" y="0" width="${bw}" height="${H - N}"/>`;
   });
-  if (kvote != null && kvote > 0) s += `<line class="kvote" x1="${V}" x2="${B}" y1="${y(kvote)}" y2="${y(kvote)}"/>`;
+  // Kvoten som trappelinje, siden den kan endre seg fra dag til dag.
+  let linje = '';
+  data.forEach((d, i) => {
+    if (d.k == null) return;
+    const x0 = V + i * bw;
+    linje += `${i && data[i - 1].k != null ? 'L' : 'M'}${x0},${y(d.k)}H${x0 + bw}`;
+  });
+  if (linje) s += `<path class="kvote" fill="none" d="${linje}"/>`;
   diagramData[id] = data;
   return `<div class="diagram" data-diagram="${id}"><svg viewBox="0 0 ${B} ${H}" role="img">${s}</svg>` +
     `<p class="forklaring dempet">Trykk på en stolpe for å se tallet.</p></div>`;
@@ -142,21 +220,33 @@ const diagramData = {};
 /* ---------- Visninger ---------- */
 function visHjem() {
   const na = new Date(), pd = perDag();
-  const idag = pd.get(dagKey(na)) || 0, kvote = kvoteFor(mndKey(na));
+  const idag = pd.get(dagKey(na)) || 0, kvote = kvoteDag(na);
   const O = 2 * Math.PI * 54;
+
+  let planLinje = '';
+  if (S.plan) {
+    const til = fraKey(S.plan.til), n = nesteTrinn();
+    planLinje = na >= til ? `<p class="dempet liten">Planen er i mål: snusfri fra ${datoLang(til)}.</p>`
+      : `<p class="dempet liten">Plan: snusfri ${datoLang(til)}${n ? ` · ned til ${n.kvote} ${datoKort(n.dato)}` : ''}</p>`;
+  }
+  const sp = spart(pd);
+  const spartLinje = sp && sp.snus >= 1
+    ? `<p class="ned liten">Spart så langt: ${Math.round(sp.snus)} snus${sp.kroner != null ? ` · ${kr(sp.kroner)}` : ''}</p>` : '';
   const andel = kvote == null ? 0 : kvote === 0 ? (idag ? 1 : 0) : Math.min(1, idag / kvote);
   const over = kvote != null && idag > kvote;
 
   let status;
   if (kvote == null) status = `<button class="lenke" data-act="kvote">Sett en dagskvote</button>`;
   else if (over) status = `<p class="status over">${idag - kvote} over dagens kvote</p>`;
+  else if (kvote === 0) status = `<p class="status">Snusfri dag – hold ut!</p>`;
   else if (idag === kvote) status = `<p class="status">Kvoten er brukt opp for i dag</p>`;
   else status = `<p class="status">${kvote - idag} igjen av dagens kvote</p>`;
 
   const uke = [];
   for (let i = 6; i >= 0; i--) {
     const d = plussDager(na, -i), v = pd.get(dagKey(d)) || 0;
-    uke.push({ v, etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus` });
+    const k = kvoteDag(d);
+    uke.push({ v, k, etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
   }
 
   const start = dagStart(na).getTime();
@@ -172,8 +262,10 @@ function visHjem() {
       <div class="midt"><span class="tall">${idag}</span><span class="av">${kvote == null ? 'i dag' : `av ${kvote} i dag`}</span></div>
     </div>
     ${status}
+    ${planLinje}
     <p class="dempet liten" id="sidenSist"></p>
     <button class="stor" data-act="snus">+ Ta en snus</button>
+    ${spartLinje}
     <details>
       <summary>Glemte du å registrere?</summary>
       <div class="rad">
@@ -184,7 +276,7 @@ function visHjem() {
   </section>
   <section class="kort">
     <h2>Siste 7 dager</h2>
-    ${stolper('uke', uke, kvote)}
+    ${stolper('uke', uke)}
   </section>
   <section class="kort">
     <h2>I dag</h2>
@@ -207,13 +299,13 @@ function visKjop() {
   return `<h1>Kjøp</h1>
   <form class="kort" id="kjopSkjema">
     <h2>Registrer kjøp</h2>
-    <label>Antall bokser
+    <div class="felt">Antall bokser
       <div class="teller">
         <button type="button" data-act="minus" aria-label="Færre">−</button>
         <output id="antall">1</output>
         <button type="button" data-act="pluss" aria-label="Flere">+</button>
       </div>
-    </label>
+    </div>
     <label>Pris totalt (kr)
       <input type="number" id="pris" inputmode="decimal" min="0" step="0.01" placeholder="f.eks. 119" required>
     </label>
@@ -252,11 +344,15 @@ function visStat() {
   }
 
   // Dager innenfor kvoten denne måneden
-  let innenfor = null;
-  if (mnd.kvote != null && mnd.dager) {
-    innenfor = 0;
-    for (let i = 0; i < mnd.dager; i++) if ((pd.get(dagKey(plussDager(na, -i))) || 0) <= mnd.kvote) innenfor++;
+  const kvoteNa = kvoteDag(na), sp = spart(pd);
+  let innenfor = 0, medKvote = 0;
+  for (let i = 0; i < mnd.dager; i++) {
+    const d = plussDager(na, -i), k = kvoteDag(d);
+    if (k == null) continue;
+    medKvote++;
+    if ((pd.get(dagKey(d)) || 0) <= k) innenfor++;
   }
+  const fortegn = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('nb-NO');
 
   // Lengste pause siste 30 dager
   const grense = Date.now() - 30 * DAG, nylig = S.snus.filter(t => t >= grense);
@@ -269,10 +365,12 @@ function visStat() {
 
   const flis = (navn, verdi, under = '') => `<div class="flis"><div class="navn">${navn}</div><div class="verdi">${verdi}</div>${under}</div>`;
   const fliser = [
+    flis('Spart snus', sp ? fortegn(sp.snus) : '–', `<div class="under dempet">${sp ? `mot ${tall(sp.start)} per dag ved start` : 'kommer etter første hele dag'}</div>`),
+    flis('Spart kroner', sp && sp.kroner != null ? fortegn(sp.kroner) + ' kr' : '–', `<div class="under dempet">${sp && sp.kroner == null ? 'registrer et kjøp først' : `${S.porsjoner} snus per boks`}</div>`),
     flis('Snitt per dag, siste 7 dager', s7 == null ? '–' : tall(s7), trend),
     flis('Snitt per dag, siste 30 dager', s30 == null ? '–' : tall(s30)),
-    flis(`Snitt per dag i ${mndNavn(mnd.y, mnd.m)}`, mnd.dager ? tall(mnd.snitt) : '–', mnd.kvote != null ? `<div class="under dempet">kvote ${mnd.kvote}</div>` : ''),
-    flis('Dager innenfor kvoten', innenfor == null ? '–' : `${innenfor} av ${mnd.dager}`, `<div class="under dempet">denne måneden</div>`),
+    flis(`Snitt per dag i ${mndNavn(mnd.y, mnd.m)}`, mnd.dager ? tall(mnd.snitt) : '–', kvoteNa != null ? `<div class="under dempet">kvote nå ${kvoteNa}</div>` : ''),
+    flis('Dager innenfor kvoten', medKvote ? `${innenfor} av ${medKvote}` : '–', `<div class="under dempet">denne måneden</div>`),
     flis('Lengste pause', nylig.length ? varighet(pause) : '–', `<div class="under dempet">siste 30 dager</div>`),
     flis('Snus registrert totalt', S.snus.length.toLocaleString('nb-NO')),
     flis(`Brukt i ${na.getFullYear()}`, kr(aar), `<div class="under dempet">${kr(totKr)} totalt</div>`),
@@ -283,7 +381,8 @@ function visStat() {
   const d30 = [];
   for (let i = 29; i >= 0; i--) {
     const d = plussDager(na, -i), v = pd.get(dagKey(d)) || 0;
-    d30.push({ v, etikett: i % 7 === 1 ? `${d.getDate()}.${d.getMonth() + 1}.` : '', tips: `${datoKort(d)}: ${v} snus` });
+    const k = kvoteDag(d);
+    d30.push({ v, k, etikett: i % 7 === 1 ? `${d.getDate()}.${d.getMonth() + 1}.` : '', tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
   }
 
   // Tid på døgnet
@@ -296,7 +395,7 @@ function visStat() {
   const rader = [];
   for (let d = new Date(na.getFullYear(), na.getMonth(), 1), n = 0; n < 12 && d >= new Date(new Date(forsteT).getFullYear(), new Date(forsteT).getMonth(), 1); d = new Date(d.getFullYear(), d.getMonth() - 1, 1), n++) {
     const m = mndStat(d.getFullYear(), d.getMonth());
-    rader.push(`<tr><td>${mndNavn(m.y, m.m)} ${m.y}</td><td class="${m.kvote != null && m.dager && m.snitt > m.kvote ? 'over' : ''}">${m.dager ? tall(m.snitt) : '–'}</td><td>${m.kvote ?? '–'}</td><td>${m.antall}</td><td>${kr(m.kroner)}</td></tr>`);
+    rader.push(`<tr><td>${mndNavn(m.y, m.m)} ${m.y}</td><td class="${m.kvote != null && m.dager && m.snitt > m.kvote ? 'over' : ''}">${m.dager ? tall(m.snitt) : '–'}</td><td>${kvTekst(m.kvote)}</td><td>${m.antall}</td><td>${kr(m.kroner)}</td></tr>`);
   }
 
   // Butikker
@@ -312,12 +411,12 @@ function visStat() {
   <div class="fliser">${fliser}</div>
   <section class="kort">
     <h2>Snus per dag, siste 30 dager</h2>
-    ${stolper('d30', d30, mnd.kvote)}
+    ${stolper('d30', d30)}
     <div class="tegn"><span><i></i>innenfor kvoten</span><span><i class="over"></i>over kvoten</span><span><i class="linje"></i>kvote</span></div>
   </section>
   <section class="kort">
     <h2>Når på døgnet</h2>
-    ${stolper('dogn', dogn, null)}
+    ${stolper('dogn', dogn)}
   </section>
   <section class="kort">
     <h2>Måned for måned</h2>
@@ -328,15 +427,31 @@ function visStat() {
 }
 
 function visMer() {
-  const na = new Date(), kvote = kvoteFor(mndKey(na));
+  const na = new Date(), kvote = kvoteDag(na), p = S.plan, sp = spart(perDag());
+  let planTekst = 'Velg en dato du vil være snusfri, så senkes kvoten automatisk litt hver uke eller måned fram til da.';
+  if (p) {
+    const n = nesteTrinn();
+    planTekst = `Fra ${p.fraKvote} om dagen ${datoLang(fraKey(p.fra))} til snusfri ${datoLang(fraKey(p.til))}, ett trinn ned hver ${p.trinn === 'mnd' ? 'måned' : 'uke'}.` +
+      (n ? ` Neste trinn: ${n.kvote} om dagen fra ${datoKort(n.dato)}.` : '');
+  }
   return `<h1>Mer</h1>
   <section class="kort">
-    <div class="mellom"><h2>Dagskvote i ${mndNavn(na.getFullYear(), na.getMonth())}</h2><strong>${kvote ?? 'ikke satt'}</strong></div>
-    <p class="dempet liten">Kvoten gjelder ut måneden. Ved månedsskiftet får du snittet for forrige måned og kan velge en lavere.</p>
+    <div class="mellom"><h2>${p ? 'Dagskvote nå' : `Dagskvote i ${mndNavn(na.getFullYear(), na.getMonth())}`}</h2><strong>${kvote ?? 'ikke satt'}</strong></div>
+    <p class="dempet liten">${p ? 'Kvoten styres av nedtrappingsplanen.' : 'Kvoten gjelder ut måneden. Ved månedsskiftet får du snittet for forrige måned og kan velge en lavere.'}</p>
     <div class="rad">
-      <button class="knapp" data-act="kvote">Endre kvote</button>
+      ${p ? '' : '<button class="knapp" data-act="kvote">Endre kvote</button>'}
       <button class="knapp" data-act="oppsummering">Forrige måned</button>
     </div>
+  </section>
+  <section class="kort">
+    <h2>Nedtrappingsplan</h2>
+    <p class="dempet liten">${planTekst}</p>
+    <button class="knapp" data-act="plan">${p ? 'Endre eller avslutt plan' : 'Lag en plan'}</button>
+  </section>
+  <section class="kort">
+    <h2>Spart-teller</h2>
+    <p class="dempet liten">Sammenligner det du faktisk tar med startnivået ditt${sp ? `: ${tall(sp.start)} snus per dag${sp.auto ? ' (snittet de første 7 dagene)' : ''}` : ''}. Kroner regnes ut fra snittprisen på boksene du har kjøpt og ${S.porsjoner} snus per boks.</p>
+    <button class="knapp" data-act="spart">Endre startnivå og boksstørrelse</button>
   </section>
   <section class="kort">
     <h2>Sikkerhetskopi</h2>
@@ -371,8 +486,65 @@ function toast(tekst, angre) {
 }
 
 /* ---------- Dialoger ---------- */
-function tellerHtml(verdi) {
-  return `<div class="teller"><button type="button" data-act="minus" aria-label="Lavere">−</button><output id="antall">${verdi}</output><button type="button" data-act="pluss" aria-label="Høyere">+</button></div>`;
+function aapnePlan() {
+  const na = new Date(), p = S.plan, dlg = $('#dlg');
+  const s7 = snittDager(perDag(), 7, 1);
+  const startKvote = p ? p.fraKvote : Math.max(1, kvoteDag(na) ?? (s7 != null ? Math.ceil(s7) : 10));
+  const til = p ? p.til : dagKey(new Date(na.getFullYear(), na.getMonth() + 3, na.getDate()));
+  dlg.innerHTML = `<form method="dialog">
+    <h2>Nedtrappingsplan</h2>
+    <p class="dempet liten">Kvoten starter på tallet under og går trinnvis ned til null på sluttdatoen.${p ? ' Lagrer du, starter planen på nytt fra i dag.' : ''}</p>
+    <div class="felt">Dagskvote ved start${tellerHtml(startKvote, 1)}</div>
+    <label>Snusfri fra
+      <input type="date" id="planTil" value="${til}" min="${dagKey(plussDager(na, 7))}" required>
+    </label>
+    <div class="felt">Ett trinn ned hver
+      <div class="rad" style="margin-top:6px">
+        <label style="margin:0;color:var(--tekst)"><input type="radio" name="trinn" value="uke"${!p || p.trinn === 'uke' ? ' checked' : ''}> uke</label>
+        <label style="margin:0;color:var(--tekst)"><input type="radio" name="trinn" value="mnd"${p && p.trinn === 'mnd' ? ' checked' : ''}> måned</label>
+      </div>
+    </div>
+    <div class="rad"><button class="knapp" value="avbryt" formnovalidate>Avbryt</button><button class="knapp hoved" value="ok">${p ? 'Lagre' : 'Start plan'}</button></div>
+    ${p ? '<button class="knapp fare full" style="margin-top:10px" value="slutt" formnovalidate>Avslutt planen</button>' : ''}
+  </form>`;
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'ok') {
+      const ny = vaskPlan({ fra: dagKey(na), til: $('#planTil', dlg).value, fraKvote: +$('#antall', dlg).value, trinn: $('input[name=trinn]:checked', dlg).value });
+      if (!ny) toast('Sluttdatoen må være fram i tid');
+      else {
+        S.plan = ny; S.sett = S.sett || mndKey(na); lagre();
+        const n = nesteTrinn();
+        toast(n ? `Plan startet. Ned til ${n.kvote} ${datoKort(n.dato)}` : 'Plan startet');
+      }
+    } else if (dlg.returnValue === 'slutt') {
+      // Kvoten du står på nå blir månedskvoten videre.
+      S.kvoter[mndKey(na)] = kvoteDag(na); S.plan = null; lagre(); toast('Planen er avsluttet');
+    }
+    tegn();
+  };
+  dlg.showModal();
+}
+
+function aapneSpart() {
+  const dlg = $('#dlg'), sp = spart(perDag());
+  dlg.innerHTML = `<form method="dialog">
+    <h2>Spart-teller</h2>
+    <div class="felt">Startnivå: snus per dag før du begynte å trappe ned${tellerHtml(Math.round(S.start ?? sp?.start ?? 10), 1)}</div>
+    <div class="felt">Snus per boks${tellerHtml(S.porsjoner, 1)}</div>
+    <div class="rad"><button class="knapp" value="avbryt">Avbryt</button><button class="knapp hoved" value="ok">Lagre</button></div>
+    <button class="knapp full" style="margin-top:10px" value="auto">Regn ut startnivået automatisk</button>
+  </form>`;
+  dlg.onclose = () => {
+    const [start, porsjoner] = [...dlg.querySelectorAll('output')].map(o => +o.value);
+    if (dlg.returnValue === 'ok') { S.start = start; S.porsjoner = porsjoner; lagre(); toast('Lagret'); }
+    else if (dlg.returnValue === 'auto') { S.start = null; S.porsjoner = porsjoner; lagre(); toast('Startnivået regnes ut fra de første 7 dagene'); }
+    tegn();
+  };
+  dlg.showModal();
+}
+
+function tellerHtml(verdi, min = 0) {
+  return `<div class="teller" data-min="${min}"><button type="button" data-act="minus" aria-label="Lavere">−</button><output id="antall">${verdi}</output><button type="button" data-act="pluss" aria-label="Høyere">+</button></div>`;
 }
 
 function aapneKvote() {
@@ -410,14 +582,14 @@ function aapneOppsummering(tvunget) {
 
   const gjeldende = kvoteFor(mk);
   let forslag = Math.max(0, Math.floor(st.snitt * 0.9));
-  if (st.kvote != null) forslag = Math.min(forslag, st.kvote);
+  if (st.kvote != null) forslag = Math.min(forslag, Math.floor(st.kvote));
   if (tvunget && S.kvoter[mk] != null) forslag = S.kvoter[mk];
 
   let dom = '';
   if (st.kvote != null) {
     dom = st.snitt <= st.kvote
-      ? `<p>Kvoten var ${st.kvote} – du holdt deg innenfor i snitt. Bra jobba!</p>`
-      : `<p>Kvoten var ${st.kvote}, så snittet endte ${tall(st.snitt - st.kvote)} over.</p>`;
+      ? `<p>Kvoten var ${kvTekst(st.kvote)} – du holdt deg innenfor i snitt. Bra jobba!</p>`
+      : `<p>Kvoten var ${kvTekst(st.kvote)}, så snittet endte ${tall(st.snitt - st.kvote)} over.</p>`;
   }
 
   dlg.innerHTML = `<form method="dialog">
@@ -425,9 +597,11 @@ function aapneOppsummering(tvunget) {
     <div class="stortall">${tall(st.snitt)}</div>
     <p class="dempet">snus per dag i snitt · ${st.antall} snus på ${st.dager} ${st.dager === 1 ? 'dag' : 'dager'}${st.kroner ? ` · kjøpt for ${kr(st.kroner)}` : ''}</p>
     ${dom}
-    <p><strong>Dagskvote i ${mndNavn(na.getFullYear(), na.getMonth())}</strong><br><span class="dempet liten">Forslaget er litt under snittet ditt. Små steg holder lenger enn store.</span></p>
+    ${S.plan ? `<p><strong>Du følger nedtrappingsplanen</strong><br><span class="dempet liten">Kvoten er nå ${kvoteDag(na)} om dagen og senkes automatisk.</span></p>
+    <button class="knapp hoved full" value="behold">Videre</button>`
+    : `<p><strong>Dagskvote i ${mndNavn(na.getFullYear(), na.getMonth())}</strong><br><span class="dempet liten">Forslaget er litt under snittet ditt. Små steg holder lenger enn store.</span></p>
     ${tellerHtml(forslag)}
-    <div class="rad"><button class="knapp" value="behold">${gjeldende == null ? 'Ingen kvote' : `Behold ${gjeldende}`}</button><button class="knapp hoved" value="ok">Sett kvote</button></div>
+    <div class="rad"><button class="knapp" value="behold">${gjeldende == null ? 'Ingen kvote' : `Behold ${gjeldende}`}</button><button class="knapp hoved" value="ok">Sett kvote</button></div>`}
   </form>`;
   dlg.onclose = () => {
     if (dlg.returnValue === 'ok') { S.kvoter[mk] = +$('#antall', dlg).value; toast(`Ny kvote: ${S.kvoter[mk]} om dagen`); }
@@ -507,11 +681,13 @@ document.addEventListener('click', e => {
     S.kjop = S.kjop.filter(k => k.id !== el.dataset.id); lagre(); tegn();
   }
   else if (act === 'pluss' || act === 'minus') {
-    const ut = $('#antall', el.closest('.teller')), min = el.closest('dialog') ? 0 : 1;
+    const boks = el.closest('.teller'), ut = $('output', boks), min = +(boks.dataset.min ?? 1);
     ut.value = Math.min(99, Math.max(min, +ut.value + (act === 'pluss' ? 1 : -1)));
   }
   else if (act === 'kvote') aapneKvote();
   else if (act === 'oppsummering') aapneOppsummering(true);
+  else if (act === 'plan') aapnePlan();
+  else if (act === 'spart') aapneSpart();
   else if (act === 'eksport') eksporter();
   else if (act === 'import') $('#fil').click();
   else if (act === 'slett-alt') {

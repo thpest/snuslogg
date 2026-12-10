@@ -5,6 +5,8 @@ En liten mobilapp for å trappe ned på snus – og til slutt slutte.
 - **I dag:** ett trykk hver gang du tar en snus. Du ser dagens antall mot kvoten og hvor lenge det er siden sist.
 - **Kjøp:** antall bokser, pris og hvor de ble kjøpt.
 - **Ny måned:** første gang du åpner appen i en ny måned får du snittet per dag for forrige måned og et forslag til lavere dagskvote.
+- **Nedtrappingsplan:** velg en dato du vil være snusfri, så senkes kvoten automatisk ett trinn hver uke eller måned fram til da.
+- **Spart-teller:** snus og kroner spart mot startnivået ditt (snittet de første 7 dagene, eller et tall du setter selv).
 - **Statistikk:** snitt siste 7 og 30 dager, dager innenfor kvoten, lengste pause, når på døgnet, måned for måned og hva du har brukt hvor.
 
 ## Data

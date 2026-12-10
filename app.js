@@ -32,8 +32,11 @@ function varighet(ms) {
 // snus: tidspunkter (ms), sortert. kjop: {id, t, antall, pris (totalt), sted}.
 // kvoter: dagskvote per måned ("2026-12": 8). sett: siste måned det er gjort opp for.
 // start: startnivå (snus per dag) for spart-telleren, null = regnes ut fra de første 7 dagene.
+// vent: vis ventetid mellom hver snus. vaken: timene du er våken (ventetiden fordeler kvoten over dem).
 // porsjoner: snus per boks. plan: nedtrapping {fra, til, fraKvote, trinn: 'uke'|'mnd'} eller null.
-function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null, start: null, porsjoner: 20, plan: null }; }
+function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null, start: null, porsjoner: 20, plan: null, vent: true, vaken: { fra: 7, til: 23 } }; }
+
+const time = (v, std) => Number.isInteger(v) && v >= 0 && v <= 23 ? v : std;
 
 function vaskPlan(p) {
   const dato = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,6 +64,8 @@ function vask(d) {
     start: Number.isFinite(d.start) && d.start >= 0 ? d.start : null,
     porsjoner: Number.isFinite(d.porsjoner) && d.porsjoner >= 1 ? Math.round(d.porsjoner) : 20,
     plan: vaskPlan(d.plan),
+    vent: d.vent !== false,
+    vaken: { fra: time(d.vaken?.fra, 7), til: time(d.vaken?.til, 23) },
   };
 }
 
@@ -122,6 +127,28 @@ function nesteTrinn() {
   }
   return null;
 }
+
+// Ventetid: dagskvoten fordelt jevnt over timene du er våken.
+// Gir null når den er slått av, det ikke er noen kvote, eller kvoten alt er brukt opp.
+function ventetid() {
+  const na = new Date(), kvote = kvoteDag(na), siste = S.snus[S.snus.length - 1];
+  if (!S.vent || !kvote || siste == null) return null;
+  const start = dagStart(na).getTime();
+  if (S.snus.filter(t => t >= start).length >= kvote) return null;
+  const timer = ((S.vaken.til - S.vaken.fra + 24) % 24) || 24;
+  const intervall = timer * 3600000 / kvote;
+  return { intervall, neste: siste + intervall };
+}
+
+// Fargenivå ut fra dagen i dag: 0 innenfor, 1 kvoten brukt opp, 2 over, 3 langt over.
+function niva() {
+  const na = new Date(), kvote = kvoteDag(na);
+  if (kvote == null) return 0;
+  const start = dagStart(na).getTime(), over = S.snus.filter(t => t >= start).length - kvote;
+  if (over < 0 || (over === 0 && kvote === 0)) return 0;
+  return over === 0 ? 1 : over <= 2 ? 2 : 3;
+}
+const TEMAFARGE = ['#e6f7f0', '#fbf3e4', '#4a3440', '#1c1418'];
 
 // Spart mot startnivået, regnet over hele dager (ikke i dag).
 function spart(pd) {
@@ -264,6 +291,7 @@ function visHjem() {
     ${status}
     ${planLinje}
     <p class="dempet liten" id="sidenSist"></p>
+    <p class="liten" id="vent" hidden></p>
     <button class="stor" data-act="snus">+ Ta en snus</button>
     ${spartLinje}
     <details>
@@ -290,6 +318,17 @@ function oppdaterSidenSist() {
   if (!el) return;
   const siste = S.snus[S.snus.length - 1];
   el.textContent = siste ? `Siden sist: ${varighet(Date.now() - siste)}` : 'Trykk på knappen hver gang du tar en snus.';
+
+  const v = ventetid(), linje = $('#vent'), knapp = $('.stor');
+  const venter = v != null && Date.now() < v.neste;
+  linje.hidden = !v;
+  if (v) {
+    linje.textContent = venter ? `Neste snus tidligst kl. ${kl(v.neste)} · om ${varighet(v.neste - Date.now())}`
+      : `Ventetiden er over (${varighet(v.intervall)} mellom hver)`;
+    linje.className = venter ? 'liten vent-aktiv' : 'liten dempet';
+  }
+  knapp.classList.toggle('vent', venter);
+  knapp.textContent = venter ? 'Ta en snus likevel' : '+ Ta en snus';
 }
 
 function visKjop() {
@@ -449,6 +488,11 @@ function visMer() {
     <button class="knapp" data-act="plan">${p ? 'Endre eller avslutt plan' : 'Lag en plan'}</button>
   </section>
   <section class="kort">
+    <div class="mellom"><h2>Ventetid</h2><strong>${S.vent ? 'på' : 'av'}</strong></div>
+    <p class="dempet liten">Fordeler dagskvoten jevnt over timene du er våken (kl. ${pad(S.vaken.fra)}–${pad(S.vaken.til)}) og viser når neste snus tidligst bør tas${S.vent && kvote ? `. Nå: ${varighet((((S.vaken.til - S.vaken.fra + 24) % 24) || 24) * 3600000 / kvote)} mellom hver` : ''}. Knappen virker uansett.</p>
+    <button class="knapp" data-act="vent">Endre ventetid</button>
+  </section>
+  <section class="kort">
     <h2>Spart-teller</h2>
     <p class="dempet liten">Sammenligner det du faktisk tar med startnivået ditt${sp ? `: ${tall(sp.start)} snus per dag${sp.auto ? ' (snittet de første 7 dagene)' : ''}` : ''}. Kroner regnes ut fra snittprisen på boksene du har kjøpt og ${S.porsjoner} snus per boks.</p>
     <button class="knapp" data-act="spart">Endre startnivå og boksstørrelse</button>
@@ -473,6 +517,9 @@ function tegn() {
   $('#vis').innerHTML = { hjem: visHjem, kjop: visKjop, stat: visStat, mer: visMer }[fane]();
   document.querySelectorAll('.faner button').forEach(b => b.classList.toggle('aktiv', b.dataset.fane === fane));
   oppdaterSidenSist();
+  const n = niva();
+  document.documentElement.dataset.niva = n;
+  $('#tema').content = TEMAFARGE[n];
 }
 
 /* ---------- Toast ---------- */
@@ -525,6 +572,25 @@ function aapnePlan() {
   dlg.showModal();
 }
 
+function aapneVent() {
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog">
+    <h2>Ventetid</h2>
+    <label style="color:var(--tekst);font-size:1rem"><input type="checkbox" id="ventPaa"${S.vent ? ' checked' : ''}> Vis ventetid mellom hver snus</label>
+    <div class="felt">Står opp kl.${tellerHtml(S.vaken.fra, 0, 23)}</div>
+    <div class="felt">Legger meg kl.${tellerHtml(S.vaken.til, 0, 23)}</div>
+    <div class="rad"><button class="knapp" value="avbryt">Avbryt</button><button class="knapp hoved" value="ok">Lagre</button></div>
+  </form>`;
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'ok') {
+      const [fra, til] = [...dlg.querySelectorAll('output')].map(o => +o.value);
+      S.vent = $('#ventPaa', dlg).checked; S.vaken = { fra, til }; lagre(); toast('Lagret');
+    }
+    tegn();
+  };
+  dlg.showModal();
+}
+
 function aapneSpart() {
   const dlg = $('#dlg'), sp = spart(perDag());
   dlg.innerHTML = `<form method="dialog">
@@ -543,8 +609,8 @@ function aapneSpart() {
   dlg.showModal();
 }
 
-function tellerHtml(verdi, min = 0) {
-  return `<div class="teller" data-min="${min}"><button type="button" data-act="minus" aria-label="Lavere">−</button><output id="antall">${verdi}</output><button type="button" data-act="pluss" aria-label="Høyere">+</button></div>`;
+function tellerHtml(verdi, min = 0, maks = 99) {
+  return `<div class="teller" data-min="${min}" data-maks="${maks}"><button type="button" data-act="minus" aria-label="Lavere">−</button><output id="antall">${verdi}</output><button type="button" data-act="pluss" aria-label="Høyere">+</button></div>`;
 }
 
 function aapneKvote() {
@@ -682,12 +748,13 @@ document.addEventListener('click', e => {
   }
   else if (act === 'pluss' || act === 'minus') {
     const boks = el.closest('.teller'), ut = $('output', boks), min = +(boks.dataset.min ?? 1);
-    ut.value = Math.min(99, Math.max(min, +ut.value + (act === 'pluss' ? 1 : -1)));
+    ut.value = Math.min(+(boks.dataset.maks ?? 99), Math.max(min, +ut.value + (act === 'pluss' ? 1 : -1)));
   }
   else if (act === 'kvote') aapneKvote();
   else if (act === 'oppsummering') aapneOppsummering(true);
   else if (act === 'plan') aapnePlan();
   else if (act === 'spart') aapneSpart();
+  else if (act === 'vent') aapneVent();
   else if (act === 'eksport') eksporter();
   else if (act === 'import') $('#fil').click();
   else if (act === 'slett-alt') {

@@ -1,31 +1,52 @@
 :root {
-  --bg: #f4f6f5;
+  /* Nivå 0: innenfor kvoten – lyst og friskt */
+  --bg: #e6f7f0;
   --kort: #ffffff;
-  --tekst: #16201e;
-  --dempet: #5d6b68;
-  --kant: #dfe5e3;
-  --aksent: #0f766e;
+  --tekst: #12302a;
+  --dempet: #56706a;
+  --kant: #cfe9df;
+  --aksent: #0b8377;
   --aksent-tekst: #ffffff;
-  --aksent-svak: #d9efec;
-  --over: #c2410c;
-  --over-svak: #fde6da;
-  --rutenett: #e6ebea;
-  color-scheme: light dark;
+  --over: #d9480f;
+  --rutenett: #dcefe8;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101514;
-    --kort: #1a2220;
-    --tekst: #e8efed;
-    --dempet: #9aa9a5;
-    --kant: #2b3633;
-    --aksent: #2dd4bf;
-    --aksent-tekst: #06211d;
-    --aksent-svak: #17332f;
-    --over: #fb923c;
-    --over-svak: #3a2414;
-    --rutenett: #26302e;
-  }
+/* Nivå 1: kvoten er brukt opp – varm, dempet sandfarge */
+:root[data-niva="1"] {
+  --bg: #fbf3e4;
+  --kort: #fffdf8;
+  --tekst: #3a2a12;
+  --dempet: #7a6748;
+  --kant: #ecdbbb;
+  --aksent: #b45309;
+  --rutenett: #f0e4cc;
+  --over: #9f1239;
+}
+/* Nivå 2: over kvoten – skumring */
+:root[data-niva="2"] {
+  --bg: #4a3440;
+  --kort: #5b4350;
+  --tekst: #fdf1f3;
+  --dempet: #dcc3ca;
+  --kant: #71566a;
+  --aksent: #fdba74;
+  --aksent-tekst: #3a1d08;
+  --over: #f87171;
+  --rutenett: #6b5260;
+  color-scheme: dark;
+}
+/* Nivå 3: langt over kvoten – natt */
+:root[data-niva="3"] {
+  --bg: #1c1418;
+  --kort: #2a1e24;
+  --tekst: #f5e6e9;
+  --dempet: #b99ba4;
+  --kant: #3f2d36;
+  --aksent: #fb923c;
+  --aksent-tekst: #2a1005;
+  --over: #f87171;
+  --rutenett: #37272f;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -36,6 +57,7 @@ body {
   color: var(--tekst);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color .6s, color .6s;
 }
 main {
   max-width: 480px;
@@ -54,6 +76,7 @@ p { margin: 0 0 10px; }
   border-radius: 16px;
   padding: 16px;
   margin-bottom: 14px;
+  transition: background-color .6s, border-color .6s;
 }
 
 /* Knapper og felt */
@@ -112,6 +135,8 @@ input[type=text], input[type=number], input[type=date], input[type=datetime-loca
   font-size: 1.25rem; font-weight: 700;
 }
 .stor:active { transform: scale(.98); }
+.stor.vent { background: transparent; color: var(--aksent); box-shadow: inset 0 0 0 2px var(--aksent); }
+.vent-aktiv { color: var(--aksent); font-weight: 600; }
 details summary { color: var(--aksent); font-weight: 600; padding: 8px 0; cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
 details[open] summary { margin-bottom: 6px; }

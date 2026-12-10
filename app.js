@@ -79,6 +79,7 @@ function lagre() {
 
 let S = les();
 let fane = 'hjem';
+let valgtDag = null; // dagen lista på forsiden viser (null = i dag)
 let sisteLagtTil = null;
 
 /* ---------- Beregninger ---------- */
@@ -241,7 +242,7 @@ function snittDager(pd, fra, til) {
 
 /* ---------- Diagram ---------- */
 // data: [{v, k (kvoten den dagen, kan mangle), etikett (under aksen, kan være tom), tips (vises ved trykk)}]
-function stolper(id, data) {
+function stolper(id, data, valgt = -1) {
   const B = 320, H = 130, V = 20, T = 8, N = 16;
   const maks = Math.max(1, ...data.map(d => Math.max(d.v, d.k || 0)));
   const ph = H - T - N, bw = (B - V) / data.length, w = Math.max(2, Math.min(14, bw - 2));
@@ -254,7 +255,7 @@ function stolper(id, data) {
     const x = V + i * bw + (bw - w) / 2, h = (d.v / maks) * ph, r = Math.min(3, w / 2, h);
     if (d.v > 0) {
       const topp = y(d.v);
-      s += `<path class="stolpe${d.k != null && d.v > d.k ? ' over' : ''}" data-i="${i}" d="M${x},${y(0)}V${topp + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z"/>`;
+      s += `<path class="stolpe${d.k != null && d.v > d.k ? ' over' : ''}${i === valgt ? ' valgt' : ''}" data-i="${i}" d="M${x},${y(0)}V${topp + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z"/>`;
     }
     if (d.etikett) s += `<text x="${x + w / 2}" y="${H - 3}" text-anchor="middle">${esc(d.etikett)}</text>`;
     s += `<rect class="treff" data-i="${i}" x="${V + i * bw}" y="0" width="${bw}" height="${H - N}"/>`;
@@ -269,7 +270,7 @@ function stolper(id, data) {
   if (linje) s += `<path class="kvote" fill="none" d="${linje}"/>`;
   diagramData[id] = data;
   return `<div class="diagram" data-diagram="${id}"><svg viewBox="0 0 ${B} ${H}" role="img">${s}</svg>` +
-    `<p class="forklaring dempet">Trykk på en stolpe for å se tallet.</p></div>`;
+    (valgt >= 0 ? `<p class="forklaring">${esc(data[valgt].tips)}</p></div>` : `<p class="forklaring dempet">${id === 'uke' ? 'Trykk på en stolpe for å se snusene den dagen.' : 'Trykk på en stolpe for å se tallet.'}</p></div>`);
 }
 const diagramData = {};
 
@@ -305,11 +306,15 @@ function visHjem() {
   for (let i = 6; i >= 0; i--) {
     const d = plussDager(na, -i), v = pd.get(dagKey(d)) || 0;
     const k = kvoteDag(d);
-    uke.push({ v, k, etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
+    uke.push({ v, k, dag: dagKey(d), etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
   }
 
-  const start = dagStart(na).getTime();
-  const dagens = S.snus.filter(t => t >= start).reverse();
+  // Lista viser dagen som er valgt i diagrammet, ellers i dag.
+  const valgtI = uke.findIndex(u => u.dag === valgtDag);
+  const visD = valgtI >= 0 ? fraKey(valgtDag) : dagStart(na), erIdag = dagKey(visD) === dagKey(na);
+  const start = visD.getTime(), slutt = plussDager(visD, 1).getTime();
+  const dagens = S.snus.filter(t => t >= start && t < slutt).reverse();
+  const visK = kvoteDag(visD);
 
   return `<h1>Snuslogg</h1>
   <section class="kort idag">
@@ -337,12 +342,13 @@ function visHjem() {
   </section>
   <section class="kort">
     <h2>Siste 7 dager</h2>
-    ${stolper('uke', uke)}
+    ${stolper('uke', uke, erIdag ? -1 : valgtI)}
   </section>
   <section class="kort">
-    <h2>I dag</h2>
+    <div class="mellom"><h2>${erIdag ? 'I dag' : visD.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${erIdag ? '' : '<button class="lenke" style="padding:0 0 10px" data-act="vis-idag">Vis i dag</button>'}</div>
+    ${erIdag ? '' : `<p class="dempet liten">${dagens.length} snus${visK != null ? ` · kvote ${visK}` : ''}</p>`}
     ${dagens.length ? `<ul class="liste">${dagens.map(t => `<li><span>kl. ${kl(t)}</span><button class="x" data-act="slett-snus" data-t="${t}" aria-label="Slett snus kl. ${kl(t)}">✕</button></li>`).join('')}</ul>`
-      : `<p class="dempet">Ingen snus registrert i dag.</p>`}
+      : `<p class="dempet">Ingen snus registrert ${erIdag ? 'i dag' : 'denne dagen'}.</p>`}
   </section>`;
 }
 
@@ -724,7 +730,7 @@ function sjekkNyMaaned() {
 function leggTilSnus(t) {
   S.snus.push(t); S.snus.sort((a, b) => a - b);
   if (!S.sett) S.sett = mndKey(new Date());
-  sisteLagtTil = t; lagre(); tegn();
+  sisteLagtTil = t; valgtDag = dagKey(new Date(t)); lagre(); tegn();
   toast(`Registrert kl. ${kl(t)}`, true);
   if (S.snus.length === 1 && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 }
@@ -748,11 +754,12 @@ async function importer(fil) {
 
 document.addEventListener('click', e => {
   const faneKnapp = e.target.closest('[data-fane]');
-  if (faneKnapp) { fane = faneKnapp.dataset.fane; tegn(); window.scrollTo(0, 0); return; }
+  if (faneKnapp) { fane = faneKnapp.dataset.fane; valgtDag = null; tegn(); window.scrollTo(0, 0); return; }
 
   const treff = e.target.closest('.diagram [data-i]');
   if (treff) {
     const boks = treff.closest('.diagram'), d = diagramData[boks.dataset.diagram][+treff.dataset.i];
+    if (d.dag) { valgtDag = d.dag; tegn(); return; }
     boks.querySelectorAll('.stolpe').forEach(s => s.classList.toggle('valgt', s.dataset.i === treff.dataset.i));
     const f = $('.forklaring', boks); f.textContent = d.tips; f.classList.remove('dempet');
     return;
@@ -791,6 +798,7 @@ document.addEventListener('click', e => {
   else if (act === 'plan') aapnePlan();
   else if (act === 'spart') aapneSpart();
   else if (act === 'vent') aapneVent();
+  else if (act === 'vis-idag') { valgtDag = null; tegn(); }
   else if (act === 'eksport') eksporter();
   else if (act === 'import') $('#fil').click();
   else if (act === 'slett-alt') {
@@ -821,7 +829,7 @@ document.addEventListener('change', e => {
 let visDag = dagKey(new Date());
 function friskOpp() {
   const idag = dagKey(new Date());
-  if (idag !== visDag) { visDag = idag; if (!$('#dlg').open) tegn(); }
+  if (idag !== visDag) { visDag = idag; valgtDag = null; if (!$('#dlg').open) tegn(); }
   oppdaterSidenSist();
   sjekkNyMaaned();
 }

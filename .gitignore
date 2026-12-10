@@ -1,0 +1,2 @@
+# Sikkerhetskopier fra appen skal ikke i git
+snuslogg-*.json

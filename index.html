@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snuslogg</title>
+<meta name="description" content="Logg snusen, sett en dagskvote og trapp ned.">
+<meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Snuslogg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="vis"></main>
+
+<nav class="faner" aria-label="Hovedmeny">
+  <button data-fane="hjem" class="aktiv">I dag</button>
+  <button data-fane="kjop">Kjøp</button>
+  <button data-fane="stat">Statistikk</button>
+  <button data-fane="mer">Mer</button>
+</nav>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

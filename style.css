@@ -231,7 +231,8 @@ dialog {
   width: min(92vw, 420px); border: 1px solid var(--kant); border-radius: 18px;
   background: var(--kort); color: var(--tekst); padding: 20px;
 }
-dialog { max-height: 88vh; overflow-y: auto; }
+dialog { max-height: 88vh; max-height: 88dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+dialog h2:focus { outline: none; }
 dialog h3 { font-size: 1rem; margin: 16px 0 6px; }
 dialog textarea {
   display: block; width: 100%; margin: 0 0 6px; padding: 10px 12px;

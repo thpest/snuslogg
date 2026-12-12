@@ -656,7 +656,7 @@ const deleTekst = () => `Jeg bruker Snuslogg for å få kontroll på snusen. Den
 function aapneOm() {
   const dlg = $('#dlg');
   dlg.innerHTML = `<form method="dialog" class="om">
-    <h2>Om Snuslogg</h2>
+    <h2 tabindex="-1" autofocus>Om Snuslogg</h2>
     <p>Snuslogg er laget for at du skal få oversikt og kontroll over snusbruken din. Du registrerer hver snus med ett trykk, og appen viser deg mønsteret: hvor mange, når på døgnet og hva det koster.</p>
     <p>Vil du trappe ned, kan du sette en dagskvote eller lage en plan fram mot en dato. Kanskje ender det med at du slutter, hvis det er et mål for deg. Tempoet bestemmer du selv.</p>
     <h3><span class="sol">☀</span> Soler</h3>
@@ -676,6 +676,8 @@ function aapneOm() {
   </form>`;
   dlg.onclose = null;
   dlg.showModal();
+  // Uten dette gir nettleseren fokus til tekstfeltet nederst, og tastaturet spretter opp.
+  $('h2', dlg).focus({ preventScroll: true });
   dlg.scrollTop = 0;
 }
 

@@ -183,7 +183,8 @@ function stemning(pd) {
   return ut;
 }
 
-// Soldager: hele dager (ikke i dag) med minst én snus, der hver eneste snus ga sol.
+// Soldager: hele dager (ikke i dag) der hver eneste snus ga sol, eller som var helt snusfrie.
+// Snusfrie dager telles fra første registrerte dag.
 function soldager() {
   const sol = new Set(S.sol), idag = dagKey(new Date()), dager = new Map();
   for (const t of S.snus) {
@@ -191,7 +192,12 @@ function soldager() {
     d.n++; if (sol.has(t)) d.sol++;
     dager.set(k, d);
   }
-  return new Set([...dager].filter(([k, d]) => k !== idag && d.n === d.sol).map(([k]) => k));
+  const ut = new Set([...dager].filter(([k, d]) => k !== idag && d.n === d.sol).map(([k]) => k));
+  if (S.snus.length) {
+    const slutt = dagStart(new Date());
+    for (let d = dagStart(new Date(S.snus[0])); d < slutt; d = plussDager(d, 1)) if (!dager.has(dagKey(d))) ut.add(dagKey(d));
+  }
+  return ut;
 }
 
 // Spart mot startnivået, regnet over hele dager (ikke i dag).
@@ -309,7 +315,8 @@ function visHjem() {
   const sp = spart(pd);
   const solIdag = S.sol.filter(t => t >= dagStart(na).getTime()).length;
   const solLinje = S.sol.length ? `<p class="sol liten">${solIdag ? `${'☀'.repeat(Math.min(solIdag, 12))} ${solIdag} i dag${solIdag === idag ? ' (bare soler så langt)' : ''} · ` : '☀ '}${S.sol.length} samlet${sd.size ? ` · ${sd.size} ${sd.size === 1 ? 'soldag' : 'soldager'}` : ''}</p>` : '';
-  const soldagLinje = sd.has(dagKey(plussDager(na, -1))) ? '<p class="sol liten">☀ I går var en soldag: du ventet hver gang!</p>' : '';
+  const igaarKey = dagKey(plussDager(na, -1));
+  const soldagLinje = sd.has(igaarKey) ? `<p class="sol liten">☀ I går var en soldag: ${pd.get(igaarKey) ? 'du ventet hver gang!' : 'helt snusfri!'}</p>` : '';
   const spartLinje = sp && sp.snus >= 1
     ? `<p class="ned liten">Spart så langt: ${Math.round(sp.snus)} snus${sp.kroner != null ? ` · ${kr(sp.kroner)}` : ''}</p>` : '';
   const andel = kvote == null ? 0 : kvote === 0 ? (idag ? 1 : 0) : Math.min(1, idag / kvote);
@@ -465,7 +472,7 @@ function visStat() {
   const flis = (navn, verdi, under = '') => `<div class="flis"><div class="navn">${navn}</div><div class="verdi">${verdi}</div>${under}</div>`;
   const fliser = [
     flis('Soler samlet', `<span class="sol">☀</span> ${S.sol.length.toLocaleString('nb-NO')}`, `<div class="under dempet">${S.sol.filter(t => t >= Date.now() - 7 * DAG).length} siste 7 dager · én per gang du venter ut tiden</div>`),
-    flis('Soldager', `<span class="sol">☀</span> ${sd.size}`, `<div class="under dempet">hele dager der du ventet hver gang${S.sol.length ? ` · totalt ventet du ${Math.round(S.sol.length / S.snus.filter(t => t >= S.sol[0]).length * 100)} % av gangene` : ''}</div>`),
+    flis('Soldager', `<span class="sol">☀</span> ${sd.size}`, `<div class="under dempet">hele dager der du ventet hver gang, eller var snusfri${S.sol.length ? ` · totalt ventet du ${Math.round(S.sol.length / S.snus.filter(t => t >= S.sol[0]).length * 100)} % av gangene` : ''}</div>`),
     flis('Spart snus', sp ? fortegn(sp.snus) : '–', `<div class="under dempet">${sp ? `mot ${tall(sp.start)} per dag ved start` : 'kommer etter første hele dag'}</div>`),
     flis('Spart kroner', sp && sp.kroner != null ? fortegn(sp.kroner) + ' kr' : '–', `<div class="under dempet">${sp && sp.kroner == null ? 'registrer et kjøp først' : `${S.porsjoner} snus per boks`}</div>`),
     flis('Snitt per dag, siste 7 dager', s7 == null ? '–' : tall(s7), trend),

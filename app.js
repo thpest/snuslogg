@@ -183,6 +183,17 @@ function stemning(pd) {
   return ut;
 }
 
+// Soldager: hele dager (ikke i dag) med minst én snus, der hver eneste snus ga sol.
+function soldager() {
+  const sol = new Set(S.sol), idag = dagKey(new Date()), dager = new Map();
+  for (const t of S.snus) {
+    const k = dagKey(new Date(t)), d = dager.get(k) || { n: 0, sol: 0 };
+    d.n++; if (sol.has(t)) d.sol++;
+    dager.set(k, d);
+  }
+  return new Set([...dager].filter(([k, d]) => k !== idag && d.n === d.sol).map(([k]) => k));
+}
+
 // Spart mot startnivået, regnet over hele dager (ikke i dag).
 function spart(pd) {
   if (!S.snus.length) return null;
@@ -250,6 +261,7 @@ function stolper(id, data, valgt = -1) {
   const maks = Math.max(1, ...data.map(d => Math.max(d.v, d.k || 0)));
   const ph = H - T - N, bw = (B - V) / data.length, w = Math.max(2, Math.min(14, bw - 2));
   const y = v => T + ph - (v / maks) * ph;
+  data.forEach(d => { if (d.sol && !d.tips.endsWith('soldag')) d.tips += ' · ☀ soldag'; });
   let s = `<line class="grid" x1="${V}" x2="${B}" y1="${y(maks)}" y2="${y(maks)}"/>` +
     `<line class="grid" x1="${V}" x2="${B}" y1="${y(0)}" y2="${y(0)}"/>` +
     `<text x="${V - 4}" y="${y(maks) + 3}" text-anchor="end">${maks}</text>` +
@@ -260,6 +272,7 @@ function stolper(id, data, valgt = -1) {
       const topp = y(d.v);
       s += `<path class="stolpe${d.k != null && d.v > d.k ? ' over' : ''}${i === valgt ? ' valgt' : ''}" data-i="${i}" d="M${x},${y(0)}V${topp + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y(0)}z"/>`;
     }
+    if (d.sol) s += `<text class="solmerke" x="${x + w / 2}" y="${y(d.v) - 2}" text-anchor="middle">☀</text>`;
     if (d.etikett) s += `<text x="${x + w / 2}" y="${H - 3}" text-anchor="middle">${esc(d.etikett)}</text>`;
     s += `<rect class="treff" data-i="${i}" x="${V + i * bw}" y="0" width="${bw}" height="${H - N}"/>`;
   });
@@ -280,7 +293,7 @@ const diagramData = {};
 /* ---------- Visninger ---------- */
 function visHjem() {
   const na = new Date(), pd = perDag();
-  const idag = pd.get(dagKey(na)) || 0, kvote = kvoteDag(na);
+  const idag = pd.get(dagKey(na)) || 0, kvote = kvoteDag(na), sd = soldager();
   const O = 2 * Math.PI * 54;
 
   let planLinje = '';
@@ -295,7 +308,8 @@ function visHjem() {
   else if (st.gull && !over) stemningLinje = `<p class="gull liten">★ I går: ${st.igaar.v} av ${st.igaar.k}. Godt under kvoten!</p>`;
   const sp = spart(pd);
   const solIdag = S.sol.filter(t => t >= dagStart(na).getTime()).length;
-  const solLinje = S.sol.length ? `<p class="sol liten">${solIdag ? `${'☀'.repeat(Math.min(solIdag, 12))} ${solIdag} i dag · ` : '☀ '}${S.sol.length} samlet</p>` : '';
+  const solLinje = S.sol.length ? `<p class="sol liten">${solIdag ? `${'☀'.repeat(Math.min(solIdag, 12))} ${solIdag} i dag${solIdag === idag ? ' (bare soler så langt)' : ''} · ` : '☀ '}${S.sol.length} samlet${sd.size ? ` · ${sd.size} ${sd.size === 1 ? 'soldag' : 'soldager'}` : ''}</p>` : '';
+  const soldagLinje = sd.has(dagKey(plussDager(na, -1))) ? '<p class="sol liten">☀ I går var en soldag: du ventet hver gang!</p>' : '';
   const spartLinje = sp && sp.snus >= 1
     ? `<p class="ned liten">Spart så langt: ${Math.round(sp.snus)} snus${sp.kroner != null ? ` · ${kr(sp.kroner)}` : ''}</p>` : '';
   const andel = kvote == null ? 0 : kvote === 0 ? (idag ? 1 : 0) : Math.min(1, idag / kvote);
@@ -311,7 +325,7 @@ function visHjem() {
   for (let i = 6; i >= 0; i--) {
     const d = plussDager(na, -i), v = pd.get(dagKey(d)) || 0;
     const k = kvoteDag(d);
-    uke.push({ v, k, dag: dagKey(d), etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
+    uke.push({ v, k, dag: dagKey(d), sol: sd.has(dagKey(d)), etikett: d.toLocaleDateString('nb-NO', { weekday: 'short' }).slice(0, 2), tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
   }
 
   // Lista viser dagen som er valgt i diagrammet, ellers i dag.
@@ -332,6 +346,7 @@ function visHjem() {
     </div>
     ${status}
     ${stemningLinje}
+    ${soldagLinje}
     ${planLinje}
     <p class="dempet liten" id="sidenSist"></p>
     <p class="liten" id="vent" hidden></p>
@@ -352,7 +367,7 @@ function visHjem() {
   </section>
   <section class="kort">
     <div class="mellom"><h2>${erIdag ? 'I dag' : visD.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${erIdag ? '' : '<button class="lenke" style="padding:0 0 10px" data-act="vis-idag">Vis i dag</button>'}</div>
-    ${erIdag ? '' : `<p class="dempet liten">${dagens.length} snus${visK != null ? ` · kvote ${visK}` : ''}</p>`}
+    ${erIdag ? '' : `<p class="dempet liten">${dagens.length} snus${visK != null ? ` · kvote ${visK}` : ''}${sd.has(dagKey(visD)) ? ' · <span class="sol">☀ soldag</span>' : ''}</p>`}
     ${dagens.length ? `<ul class="liste">${dagens.map(t => `<li><span>kl. ${kl(t)}${S.sol.includes(t) ? ' <span class="sol" title="Ventet ut tiden">☀</span>' : ''}</span><button class="x" data-act="slett-snus" data-t="${t}" aria-label="Slett snus kl. ${kl(t)}">✕</button></li>`).join('')}</ul>`
       : `<p class="dempet">Ingen snus registrert ${erIdag ? 'i dag' : 'denne dagen'}.</p>`}
   </section>`;
@@ -428,7 +443,7 @@ function visStat() {
   }
 
   // Dager innenfor kvoten denne måneden
-  const kvoteNa = kvoteDag(na), sp = spart(pd);
+  const kvoteNa = kvoteDag(na), sp = spart(pd), sd = soldager();
   let innenfor = 0, medKvote = 0;
   for (let i = 0; i < mnd.dager; i++) {
     const d = plussDager(na, -i), k = kvoteDag(d);
@@ -449,8 +464,8 @@ function visStat() {
 
   const flis = (navn, verdi, under = '') => `<div class="flis"><div class="navn">${navn}</div><div class="verdi">${verdi}</div>${under}</div>`;
   const fliser = [
-    flis('Soler samlet', `<span class="sol">☀</span> ${S.sol.length.toLocaleString('nb-NO')}`, `<div class="under dempet">${S.sol.filter(t => t >= Date.now() - 7 * DAG).length} siste 7 dager · én for hver gang du venter ut tiden</div>`),
-    flis('Ventet ut tiden', S.sol.length ? `${Math.round(S.sol.length / S.snus.filter(t => t >= S.sol[0]).length * 100)} %` : '–', `<div class="under dempet">av snusene siden første sol</div>`),
+    flis('Soler samlet', `<span class="sol">☀</span> ${S.sol.length.toLocaleString('nb-NO')}`, `<div class="under dempet">${S.sol.filter(t => t >= Date.now() - 7 * DAG).length} siste 7 dager · én per gang du venter ut tiden</div>`),
+    flis('Soldager', `<span class="sol">☀</span> ${sd.size}`, `<div class="under dempet">hele dager der du ventet hver gang${S.sol.length ? ` · totalt ventet du ${Math.round(S.sol.length / S.snus.filter(t => t >= S.sol[0]).length * 100)} % av gangene` : ''}</div>`),
     flis('Spart snus', sp ? fortegn(sp.snus) : '–', `<div class="under dempet">${sp ? `mot ${tall(sp.start)} per dag ved start` : 'kommer etter første hele dag'}</div>`),
     flis('Spart kroner', sp && sp.kroner != null ? fortegn(sp.kroner) + ' kr' : '–', `<div class="under dempet">${sp && sp.kroner == null ? 'registrer et kjøp først' : `${S.porsjoner} snus per boks`}</div>`),
     flis('Snitt per dag, siste 7 dager', s7 == null ? '–' : tall(s7), trend),
@@ -468,7 +483,7 @@ function visStat() {
   for (let i = 29; i >= 0; i--) {
     const d = plussDager(na, -i), v = pd.get(dagKey(d)) || 0;
     const k = kvoteDag(d);
-    d30.push({ v, k, etikett: i % 7 === 1 ? `${d.getDate()}.${d.getMonth() + 1}.` : '', tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
+    d30.push({ v, k, sol: sd.has(dagKey(d)), etikett: i % 7 === 1 ? `${d.getDate()}.${d.getMonth() + 1}.` : '', tips: `${datoKort(d)}: ${v} snus${k != null ? ` (kvote ${k})` : ''}` });
   }
 
   // Tid på døgnet
@@ -498,7 +513,7 @@ function visStat() {
   <section class="kort">
     <h2>Snus per dag, siste 30 dager</h2>
     ${stolper('d30', d30)}
-    <div class="tegn"><span><i></i>innenfor kvoten</span><span><i class="over"></i>over kvoten</span><span><i class="linje"></i>kvote</span></div>
+    <div class="tegn"><span><i></i>innenfor kvoten</span><span><i class="over"></i>over kvoten</span><span><i class="linje"></i>kvote</span><span><span class="sol">☀</span> soldag</span></div>
   </section>
   <section class="kort">
     <h2>Når på døgnet</h2>

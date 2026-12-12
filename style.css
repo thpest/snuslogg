@@ -152,6 +152,8 @@ input[type=text], input[type=number], input[type=date], input[type=datetime-loca
 .stor.vent { background: transparent; color: var(--aksent); box-shadow: inset 0 0 0 2px var(--aksent); }
 .gull { color: #8a6400; font-weight: 600; }
 .sol { color: #b97f00; font-weight: 600; }
+.diagram text.solmerke { fill: #b97f00; font-size: 10px; }
+:root[data-niva="2"] .diagram text.solmerke, :root[data-niva="3"] .diagram text.solmerke { fill: #ffd166; }
 :root[data-niva="2"] .sol, :root[data-niva="3"] .sol { color: #ffd166; }
 .vent-aktiv { color: var(--aksent); font-weight: 600; }
 details summary { color: var(--aksent); font-weight: 600; padding: 8px 0; cursor: pointer; list-style: none; }
@@ -188,7 +190,7 @@ details[open] summary { margin-bottom: 6px; }
 .diagram .kvote { stroke: var(--dempet); stroke-width: 1; stroke-dasharray: 3 3; }
 .diagram text { fill: var(--dempet); font-size: 9px; }
 .diagram .forklaring { min-height: 1.4em; margin: 6px 0 0; font-size: .875rem; }
-.tegn { display: flex; gap: 14px; font-size: .8rem; color: var(--dempet); margin-top: 4px; }
+.tegn { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .8rem; color: var(--dempet); margin-top: 4px; }
 .tegn i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; background: var(--aksent); }
 .tegn i.over { background: var(--over); }
 .tegn i.linje { height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--dempet); vertical-align: middle; }

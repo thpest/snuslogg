@@ -32,9 +32,10 @@ function varighet(ms) {
 // snus: tidspunkter (ms), sortert. kjop: {id, t, antall, pris (totalt), sted}.
 // kvoter: dagskvote per måned ("2026-12": 8). sett: siste måned det er gjort opp for.
 // start: startnivå (snus per dag) for spart-telleren, null = regnes ut fra de første 7 dagene.
+// sol: tidspunktene for snus som ble tatt etter at ventetiden var ute (én sol hver).
 // vent: vis ventetid mellom hver snus. vaken: timene du er våken (ventetiden fordeler kvoten over dem).
 // porsjoner: snus per boks. plan: nedtrapping {fra, til, fraKvote, trinn: 'uke'|'mnd'} eller null.
-function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null, start: null, porsjoner: 20, plan: null, vent: true, vaken: { fra: 7, til: 23 } }; }
+function tom() { return { v: 1, snus: [], kjop: [], kvoter: {}, sett: null, start: null, porsjoner: 20, plan: null, vent: true, vaken: { fra: 7, til: 23 }, sol: [] }; }
 
 const time = (v, std) => Number.isInteger(v) && v >= 0 && v <= 23 ? v : std;
 
@@ -66,6 +67,7 @@ function vask(d) {
     plan: vaskPlan(d.plan),
     vent: d.vent !== false,
     vaken: { fra: time(d.vaken?.fra, 7), til: time(d.vaken?.til, 23) },
+    sol: Array.isArray(d.sol) ? d.sol.filter(t => d.snus.includes(t)).sort((a, b) => a - b) : [],
   };
 }
 
@@ -131,11 +133,12 @@ function nesteTrinn() {
 
 // Ventetid: dagskvoten fordelt jevnt over timene du er våken.
 // Gir null når den er slått av, det ikke er noen kvote, eller kvoten alt er brukt opp.
-function ventetid() {
-  const na = new Date(), kvote = kvoteDag(na), siste = S.snus[S.snus.length - 1];
+// ved = tidspunktet det spørres for (nå, eller tidspunktet en snus registreres på).
+function ventetid(ved = Date.now()) {
+  const na = new Date(ved), kvote = kvoteDag(na), tidligere = S.snus.filter(t => t <= ved), siste = tidligere[tidligere.length - 1];
   if (!S.vent || !kvote || siste == null) return null;
   const start = dagStart(na).getTime();
-  if (S.snus.filter(t => t >= start).length >= kvote) return null;
+  if (tidligere.filter(t => t >= start).length >= kvote) return null;
   const timer = ((S.vaken.til - S.vaken.fra + 24) % 24) || 24;
   const intervall = timer * 3600000 / kvote;
   let neste = siste + intervall;
@@ -291,6 +294,8 @@ function visHjem() {
   if (st.uke) stemningLinje = `<p class="dempet liten">Over kvoten ${st.overDager} av de siste 7 dagene</p>`;
   else if (st.gull && !over) stemningLinje = `<p class="gull liten">★ I går: ${st.igaar.v} av ${st.igaar.k}. Godt under kvoten!</p>`;
   const sp = spart(pd);
+  const solIdag = S.sol.filter(t => t >= dagStart(na).getTime()).length;
+  const solLinje = S.sol.length ? `<p class="sol liten">${solIdag ? `${'☀'.repeat(Math.min(solIdag, 12))} ${solIdag} i dag · ` : '☀ '}${S.sol.length} samlet</p>` : '';
   const spartLinje = sp && sp.snus >= 1
     ? `<p class="ned liten">Spart så langt: ${Math.round(sp.snus)} snus${sp.kroner != null ? ` · ${kr(sp.kroner)}` : ''}</p>` : '';
   const andel = kvote == null ? 0 : kvote === 0 ? (idag ? 1 : 0) : Math.min(1, idag / kvote);
@@ -331,6 +336,7 @@ function visHjem() {
     <p class="dempet liten" id="sidenSist"></p>
     <p class="liten" id="vent" hidden></p>
     <button class="stor" data-act="snus">+ Ta en snus</button>
+    ${solLinje}
     ${spartLinje}
     <details>
       <summary>Glemte du å registrere?</summary>
@@ -347,7 +353,7 @@ function visHjem() {
   <section class="kort">
     <div class="mellom"><h2>${erIdag ? 'I dag' : visD.toLocaleDateString('nb-NO', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${erIdag ? '' : '<button class="lenke" style="padding:0 0 10px" data-act="vis-idag">Vis i dag</button>'}</div>
     ${erIdag ? '' : `<p class="dempet liten">${dagens.length} snus${visK != null ? ` · kvote ${visK}` : ''}</p>`}
-    ${dagens.length ? `<ul class="liste">${dagens.map(t => `<li><span>kl. ${kl(t)}</span><button class="x" data-act="slett-snus" data-t="${t}" aria-label="Slett snus kl. ${kl(t)}">✕</button></li>`).join('')}</ul>`
+    ${dagens.length ? `<ul class="liste">${dagens.map(t => `<li><span>kl. ${kl(t)}${S.sol.includes(t) ? ' <span class="sol" title="Ventet ut tiden">☀</span>' : ''}</span><button class="x" data-act="slett-snus" data-t="${t}" aria-label="Slett snus kl. ${kl(t)}">✕</button></li>`).join('')}</ul>`
       : `<p class="dempet">Ingen snus registrert ${erIdag ? 'i dag' : 'denne dagen'}.</p>`}
   </section>`;
 }
@@ -363,8 +369,8 @@ function oppdaterSidenSist() {
   linje.hidden = !v;
   if (v) {
     linje.textContent = venter ? `Neste snus tidligst ${dagKey(new Date(v.neste)) !== dagKey(new Date()) ? 'i morgen ' : ''}kl. ${kl(v.neste)} · om ${varighet(v.neste - Date.now())}`
-      : `Ventetiden er over (${varighet(v.intervall)} mellom hver)`;
-    linje.className = venter ? 'liten vent-aktiv' : 'liten dempet';
+      : '☀ Ventetiden er over. Neste snus gir en sol.';
+    linje.className = venter ? 'liten vent-aktiv' : 'liten sol';
   }
   knapp.classList.toggle('vent', venter);
   knapp.textContent = venter ? 'Ta en snus likevel' : '+ Ta en snus';
@@ -443,6 +449,8 @@ function visStat() {
 
   const flis = (navn, verdi, under = '') => `<div class="flis"><div class="navn">${navn}</div><div class="verdi">${verdi}</div>${under}</div>`;
   const fliser = [
+    flis('Soler samlet', `<span class="sol">☀</span> ${S.sol.length.toLocaleString('nb-NO')}`, `<div class="under dempet">${S.sol.filter(t => t >= Date.now() - 7 * DAG).length} siste 7 dager · én for hver gang du venter ut tiden</div>`),
+    flis('Ventet ut tiden', S.sol.length ? `${Math.round(S.sol.length / S.snus.filter(t => t >= S.sol[0]).length * 100)} %` : '–', `<div class="under dempet">av snusene siden første sol</div>`),
     flis('Spart snus', sp ? fortegn(sp.snus) : '–', `<div class="under dempet">${sp ? `mot ${tall(sp.start)} per dag ved start` : 'kommer etter første hele dag'}</div>`),
     flis('Spart kroner', sp && sp.kroner != null ? fortegn(sp.kroner) + ' kr' : '–', `<div class="under dempet">${sp && sp.kroner == null ? 'registrer et kjøp først' : `${S.porsjoner} snus per boks`}</div>`),
     flis('Snitt per dag, siste 7 dager', s7 == null ? '–' : tall(s7), trend),
@@ -528,7 +536,7 @@ function visMer() {
   </section>
   <section class="kort">
     <div class="mellom"><h2>Ventetid</h2><strong>${S.vent ? 'på' : 'av'}</strong></div>
-    <p class="dempet liten">Fordeler dagskvoten jevnt over timene du er våken (kl. ${pad(S.vaken.fra)}–${pad(S.vaken.til)}) og viser når neste snus tidligst bør tas${S.vent && kvote ? `. Nå: ${varighet((((S.vaken.til - S.vaken.fra + 24) % 24) || 24) * 3600000 / kvote)} mellom hver` : ''}. Knappen virker uansett.</p>
+    <p class="dempet liten">Fordeler dagskvoten jevnt over timene du er våken (kl. ${pad(S.vaken.fra)}–${pad(S.vaken.til)}) og viser når neste snus tidligst bør tas${S.vent && kvote ? `. Nå: ${varighet((((S.vaken.til - S.vaken.fra + 24) % 24) || 24) * 3600000 / kvote)} mellom hver` : ''}. Venter du ut tiden, får du en sol ☀. Knappen virker uansett.</p>
     <button class="knapp" data-act="vent">Endre ventetid</button>
   </section>
   <section class="kort">
@@ -727,11 +735,22 @@ function sjekkNyMaaned() {
 }
 
 /* ---------- Handlinger ---------- */
+const SOLTEKST = ['☀ Du ventet ut tiden. Bra jobba!', '☀ Tålmodig! En sol til samlingen.', '☀ Der holdt du ut. Sol fortjent.', '☀ Du styrer, ikke snusen.'];
+
+// Fjerner én snus og solen den eventuelt ga.
+function fjernSnus(i) {
+  const [t] = S.snus.splice(i, 1), j = S.sol.indexOf(t);
+  if (j >= 0 && !S.snus.includes(t)) S.sol.splice(j, 1);
+}
+
 function leggTilSnus(t) {
+  // Sol hvis ventetiden var ute da snusen ble tatt (og kvoten ikke var brukt opp).
+  const v = ventetid(t), fikkSol = v != null && t >= v.neste;
+  if (fikkSol) { S.sol.push(t); S.sol.sort((a, b) => a - b); }
   S.snus.push(t); S.snus.sort((a, b) => a - b);
   if (!S.sett) S.sett = mndKey(new Date());
   sisteLagtTil = t; valgtDag = dagKey(new Date(t)); lagre(); tegn();
-  toast(`Registrert kl. ${kl(t)}`, true);
+  toast(fikkSol ? SOLTEKST[S.sol.length % SOLTEKST.length] : `Registrert kl. ${kl(t)}`, true);
   if (S.snus.length === 1 && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
 }
 
@@ -778,12 +797,12 @@ document.addEventListener('click', e => {
   }
   else if (act === 'angre') {
     const i = S.snus.lastIndexOf(sisteLagtTil);
-    if (i >= 0) { S.snus.splice(i, 1); lagre(); tegn(); }
+    if (i >= 0) { fjernSnus(i); lagre(); tegn(); }
     sisteLagtTil = null; toast('Angret');
   }
   else if (act === 'slett-snus') {
     const i = S.snus.indexOf(+el.dataset.t);
-    if (i >= 0) { S.snus.splice(i, 1); lagre(); tegn(); }
+    if (i >= 0) { fjernSnus(i); lagre(); tegn(); }
   }
   else if (act === 'slett-kjop') {
     if (!confirm('Slette dette kjøpet?')) return;

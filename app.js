@@ -673,6 +673,7 @@ function aapneOm() {
       <button type="button" class="knapp${navigator.share ? '' : ' hoved'}" data-act="kopier">Kopier tekst</button>
     </div>
     <button class="knapp full" style="margin-top:10px">Lukk</button>
+    ${lastetVersjon?.endret ? `<p class="dempet liten" style="margin:12px 0 0;text-align:center">Versjon: ${new Date(lastetVersjon.endret).toLocaleString('nb-NO', { dateStyle: 'medium', timeStyle: 'short' })}</p>` : ''}
   </form>`;
   dlg.onclose = null;
   dlg.showModal();
@@ -889,6 +890,7 @@ document.addEventListener('click', e => {
   else if (act === 'spart') aapneSpart();
   else if (act === 'vent') aapneVent();
   else if (act === 'om') aapneOm();
+  else if (act === 'oppdater') location.reload();
   else if (act === 'del') delApp();
   else if (act === 'kopier') kopierDeleTekst(el);
   else if (act === 'vis-idag') { valgtDag = null; tegn(); }
@@ -927,10 +929,38 @@ function friskOpp() {
   sjekkNyMaaned();
 }
 setInterval(friskOpp, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) friskOpp(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { friskOpp(); sjekkOppdatering(); } });
+
+/* ---------- Oppdateringer ---------- */
+// En app på hjemskjermen blir ofte bare vekket, ikke lastet på nytt. Derfor sjekker vi selv
+// om app.js på nettet er nyere enn den som kjører, og tilbyr å laste inn på nytt.
+let lastetVersjon = null;
+
+async function hentVersjon() {
+  try {
+    const r = await fetch('app.js', { method: 'HEAD', cache: 'no-store' });
+    if (!r.ok) return null;
+    const endret = r.headers.get('Last-Modified'), merke = r.headers.get('ETag') || endret;
+    return merke ? { merke, endret } : null;
+  } catch { return null; }
+}
+
+async function sjekkOppdatering() {
+  if (!location.protocol.startsWith('http')) return;
+  const v = await hentVersjon();
+  if (!v) return;
+  if (!lastetVersjon) { lastetVersjon = v; return; }
+  if (v.merke === lastetVersjon.merke) return;
+  navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {});
+  const el = $('#toast');
+  clearTimeout(toastTimer);
+  el.innerHTML = '<span>Ny versjon er klar</span><button data-act="oppdater">Oppdater</button>';
+  el.classList.add('vis');
+}
 
 tegn();
 sjekkNyMaaned();
+sjekkOppdatering();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

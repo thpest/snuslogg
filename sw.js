@@ -1,5 +1,5 @@
 // Gjør at appen åpner uten nett. Nett først, så siste lagrede kopi.
-const CACHE = 'snuslogg-1';
+const CACHE = 'snuslogg-2';
 const FILER = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -15,7 +15,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(svar => {
+    // no-cache: spør alltid tjeneren om fila er endret, så en ny versjon ikke blir liggende bak nettleserens mellomlager.
+    fetch(e.request, { cache: 'no-cache' }).then(svar => {
       if (svar.ok) { const kopi = svar.clone(); caches.open(CACHE).then(c => c.put(e.request, kopi)); }
       return svar;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('index.html')))

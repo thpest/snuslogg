@@ -342,7 +342,7 @@ function visHjem() {
   const dagens = S.snus.filter(t => t >= start && t < slutt).reverse();
   const visK = kvoteDag(visD);
 
-  return `<h1>Snuslogg</h1>
+  return `<div class="mellom"><h1>Snuslogg</h1><button class="lenke" style="margin-bottom:12px" data-act="om">Om appen</button></div>
   <section class="kort idag">
     <div class="ring${over ? ' over' : ''}">
       <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -544,6 +544,11 @@ function visMer() {
   }
   return `<h1>Mer</h1>
   <section class="kort">
+    <h2>Om Snuslogg</h2>
+    <p class="dempet liten">Hva appen er til for, hvor dataene dine ligger, og hvordan du kan sende den videre til noen som kan ha glede av den.</p>
+    <button class="knapp" data-act="om">Om appen og deling</button>
+  </section>
+  <section class="kort">
     <div class="mellom"><h2>${p ? 'Dagskvote nå' : `Dagskvote i ${mndNavn(na.getFullYear(), na.getMonth())}`}</h2><strong>${kvote ?? 'ikke satt'}</strong></div>
     <p class="dempet liten">${p ? 'Kvoten styres av nedtrappingsplanen.' : 'Kvoten gjelder ut måneden. Ved månedsskiftet får du snittet for forrige måned og kan velge en lavere.'}</p>
     <div class="rad">
@@ -642,6 +647,48 @@ function aapnePlan() {
     tegn();
   };
   dlg.showModal();
+}
+
+// Adressen appen ligger på, og teksten som foreslås når den deles videre.
+const appAdresse = () => new URL('./', location.href).href;
+const deleTekst = () => `Jeg bruker Snuslogg for å få kontroll på snusen. Den er gratis, uten innlogging, og alt du registrerer blir liggende på din egen telefon. Prøv den her: ${appAdresse()}`;
+
+function aapneOm() {
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form method="dialog" class="om">
+    <h2>Om Snuslogg</h2>
+    <p>Snuslogg er laget for at du skal få oversikt og kontroll over snusbruken din. Du registrerer hver snus med ett trykk, og appen viser deg mønsteret: hvor mange, når på døgnet og hva det koster.</p>
+    <p>Vil du trappe ned, kan du sette en dagskvote eller lage en plan fram mot en dato. Kanskje ender det med at du slutter, hvis det er et mål for deg. Tempoet bestemmer du selv.</p>
+    <h3><span class="sol">☀</span> Soler</h3>
+    <p>Hver gang du venter ut tiden til neste snus, får du en sol. En hel dag der du ventet hver gang, eller var helt snusfri, blir en soldag. Appen straffer ingenting. Den gir deg soler for det du får til.</p>
+    <h3>Dataene er dine</h3>
+    <p>Alt du registrerer blir liggende i nettleseren på denne enheten. Appen sender ingenting fra seg, og den har ingen innlogging, sporing eller reklame. Ingen andre kan se tallene dine, heller ikke den som har laget appen.</p>
+    <p class="dempet liten">Det betyr også at loggen blir borte hvis du sletter nettleserdata eller bytter telefon. Ta en sikkerhetskopi under «Mer» innimellom.</p>
+    <h3>Send appen videre</h3>
+    <p>Kjenner du noen som kan ha glede av den? Send dem lenken. De får en helt tom app, og ingen av dine tall følger med.</p>
+    <textarea id="deleTekst" rows="5" aria-label="Tekst du kan sende">${esc(deleTekst())}</textarea>
+    <p class="dempet liten">Du kan endre teksten før du sender eller kopierer.</p>
+    <div class="rad">
+      ${navigator.share ? '<button type="button" class="knapp hoved" data-act="del">Del</button>' : ''}
+      <button type="button" class="knapp${navigator.share ? '' : ' hoved'}" data-act="kopier">Kopier tekst</button>
+    </div>
+    <button class="knapp full" style="margin-top:10px">Lukk</button>
+  </form>`;
+  dlg.onclose = null;
+  dlg.showModal();
+  dlg.scrollTop = 0;
+}
+
+async function delApp() {
+  try { await navigator.share({ title: 'Snuslogg', text: $('#deleTekst').value }); } catch { /* avbrutt av brukeren */ }
+}
+
+async function kopierDeleTekst(knapp) {
+  const felt = $('#deleTekst');
+  try { await navigator.clipboard.writeText(felt.value); }
+  catch { felt.select(); document.execCommand('copy'); }
+  knapp.textContent = 'Kopiert ✓';
+  setTimeout(() => { knapp.textContent = 'Kopier tekst'; }, 2000);
 }
 
 function aapneVent() {
@@ -839,6 +886,9 @@ document.addEventListener('click', e => {
   else if (act === 'plan') aapnePlan();
   else if (act === 'spart') aapneSpart();
   else if (act === 'vent') aapneVent();
+  else if (act === 'om') aapneOm();
+  else if (act === 'del') delApp();
+  else if (act === 'kopier') kopierDeleTekst(el);
   else if (act === 'vis-idag') { valgtDag = null; tegn(); }
   else if (act === 'eksport') eksporter();
   else if (act === 'import') $('#fil').click();

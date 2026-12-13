@@ -798,6 +798,24 @@ function aapneOppsummering(tvunget) {
   dlg.showModal();
 }
 
+// Spør om snusen kan vente litt når den tas før ventetiden er ute.
+function aapneVentLitt(rest) {
+  const dlg = $('#dlg'), kort = rest <= 10 * 60000;
+  dlg.innerHTML = `<form method="dialog">
+    <h2 tabindex="-1">${kort ? `Kan du vente ${varighet(rest)} til?` : 'Kan du vente 10 minutter?'}</h2>
+    <p class="dempet">${kort ? 'Da er ventetiden ute, og neste snus gir en sol.' : 'Suget går ofte over av seg selv. Du kan alltid ta den om litt.'}</p>
+    <button class="knapp hoved full" value="ja">Ja, jeg venter</button>
+    <button class="knapp full" value="nei" style="margin-top:10px">Nei, ta en snus</button>
+  </form>`;
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'nei') leggTilSnus(Date.now());
+    else if (dlg.returnValue === 'ja') toast('Bra valgt. Du styrer, ikke snusen.');
+  };
+  dlg.returnValue = '';
+  dlg.showModal();
+  $('h2', dlg).focus({ preventScroll: true });
+}
+
 function sjekkNyMaaned() {
   const na = new Date(), mk = mndKey(na);
   if (S.sett === mk || $('#dlg').open) return;
@@ -860,7 +878,11 @@ document.addEventListener('click', e => {
   if (!el) return;
   const act = el.dataset.act;
 
-  if (act === 'snus') leggTilSnus(Date.now());
+  if (act === 'snus') {
+    const v = ventetid();
+    if (v && Date.now() < v.neste) aapneVentLitt(v.neste - Date.now());
+    else leggTilSnus(Date.now());
+  }
   else if (act === 'snus-tid') {
     const t = new Date($('#tidligere').value).getTime();
     if (!Number.isFinite(t)) return toast('Velg et tidspunkt først');

@@ -149,7 +149,7 @@ input[type=text], input[type=number], input[type=date], input[type=datetime-loca
   font-size: 1.25rem; font-weight: 700;
 }
 .stor:active { transform: scale(.98); }
-.stor.vent { background: transparent; color: var(--aksent); box-shadow: inset 0 0 0 2px var(--aksent); }
+.stor.vent { background: #c62828; color: #fff; }
 .gull { color: #8a6400; font-weight: 600; }
 .sol { color: #b97f00; font-weight: 600; }
 .diagram text.solmerke { fill: #b97f00; font-size: 10px; }

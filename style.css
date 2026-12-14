@@ -150,6 +150,10 @@ input[type=text], input[type=number], input[type=date], input[type=datetime-loca
 }
 .stor:active { transform: scale(.98); }
 .stor.vent { background: #c62828; color: #fff; }
+.stor.reg { position: relative; overflow: hidden; background: #1b5e20; color: #fff; }
+.stor.reg .fyll { position: absolute; inset: 0; background: #2e9d4a; transform-origin: left; animation: fyll linear both; }
+.stor.reg span { position: relative; }
+@keyframes fyll { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .gull { color: #8a6400; font-weight: 600; }
 .sol { color: #b97f00; font-weight: 600; }
 .diagram text.solmerke { fill: #b97f00; font-size: 10px; }

@@ -83,6 +83,9 @@ let S = les();
 let fane = 'hjem';
 let valgtDag = null; // dagen lista på forsiden viser (null = i dag)
 let sisteLagtTil = null;
+// Etter et trykk på snusknappen står den grønn («Snus registrert») så lenge.
+const REG_MS = 30000;
+let regTil = 0, regTimer;
 
 /* ---------- Beregninger ---------- */
 function perDag() {
@@ -394,8 +397,15 @@ function oppdaterSidenSist() {
       : '☀ Ventetiden er over. Neste snus gir en sol.';
     linje.className = venter ? 'liten vent-aktiv' : 'liten sol';
   }
-  knapp.classList.toggle('vent', venter);
-  knapp.textContent = venter ? 'Ta en snus likevel' : '+ Ta en snus';
+  const reg = Date.now() < regTil;
+  knapp.classList.toggle('reg', reg);
+  knapp.classList.toggle('vent', venter && !reg);
+  knapp.disabled = reg;
+  if (!reg) knapp.textContent = venter ? 'Ta en snus likevel' : '+ Ta en snus';
+  else if (!$('.fyll', knapp)) {
+    // Negativ forsinkelse: fyllet fortsetter der det var selv om siden tegnes på nytt.
+    knapp.innerHTML = `<i class="fyll" style="animation-duration:${REG_MS}ms;animation-delay:${regTil - REG_MS - Date.now()}ms"></i><span>✓ Snus registrert</span>`;
+  }
 }
 
 function visKjop() {
@@ -808,7 +818,7 @@ function aapneVentLitt(rest) {
     <button class="knapp full" value="nei" style="margin-top:10px">Nei, ta en snus</button>
   </form>`;
   dlg.onclose = () => {
-    if (dlg.returnValue === 'nei') leggTilSnus(Date.now());
+    if (dlg.returnValue === 'nei') leggTilSnus(Date.now(), true);
     else if (dlg.returnValue === 'ja') toast('Bra valgt. Du styrer, ikke snusen.');
   };
   dlg.returnValue = '';
@@ -830,15 +840,21 @@ const SOLTEKST = ['☀ Du ventet ut tiden. Bra jobba!', '☀ Tålmodig! En sol t
 // Fjerner én snus og solen den eventuelt ga.
 function fjernSnus(i) {
   const [t] = S.snus.splice(i, 1), j = S.sol.indexOf(t);
+  if (t === sisteLagtTil) regTil = 0;
   if (j >= 0 && !S.snus.includes(t)) S.sol.splice(j, 1);
 }
 
-function leggTilSnus(t) {
+function leggTilSnus(t, fraKnapp = false) {
   // Sol hvis ventetiden var ute da snusen ble tatt (og kvoten ikke var brukt opp).
   const v = ventetid(t), fikkSol = v != null && t >= v.neste;
   if (fikkSol) { S.sol.push(t); S.sol.sort((a, b) => a - b); }
   S.snus.push(t); S.snus.sort((a, b) => a - b);
   if (!S.sett) S.sett = mndKey(new Date());
+  if (fraKnapp) {
+    regTil = Date.now() + REG_MS;
+    clearTimeout(regTimer);
+    regTimer = setTimeout(oppdaterSidenSist, REG_MS + 50);
+  }
   sisteLagtTil = t; valgtDag = dagKey(new Date(t)); lagre(); tegn();
   toast(fikkSol ? SOLTEKST[S.sol.length % SOLTEKST.length] : `Registrert kl. ${kl(t)}`, true);
   if (S.snus.length === 1 && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
@@ -881,7 +897,7 @@ document.addEventListener('click', e => {
   if (act === 'snus') {
     const v = ventetid();
     if (v && Date.now() < v.neste) aapneVentLitt(v.neste - Date.now());
-    else leggTilSnus(Date.now());
+    else leggTilSnus(Date.now(), true);
   }
   else if (act === 'snus-tid') {
     const t = new Date($('#tidligere').value).getTime();
